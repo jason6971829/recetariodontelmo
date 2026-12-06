@@ -9,6 +9,7 @@ import { normalizeIngredient, ingredientToReadable } from "@/lib/ingredients";
 import { parseQty, parseNumber, fmtScaled, fmtNum, fmtGaby, defaultBaseIndex, GRAMS_PER, unitProblem } from "@/lib/scaleRecipe";
 import { BasculaEnLista } from "@/components/BasculaEnLista";
 import { useViewport } from "@/hooks/useViewport";
+import { usePan, PanEnReceta } from "@/components/PanEnReceta";
 import { loadUi, saveUi, keepUiOnClose } from "@/lib/session";
 import { useBodegaConfig, useInsumoCats, ingKey, tipoDe, rangoPct, panDeCalculadora, loadRegistros, addRegistro, patchRegistro, fmtFecha, uid } from "@/lib/bodega";
 import { PedidoModal, CierreModal, DespiecePanel, RepartoPanel, BodegaPrint, printHojaBodega } from "@/components/BodegaExtras";
@@ -53,6 +54,7 @@ export const RecipeDetail = memo(function RecipeDetail({ recipe, onClose, onEdit
   const cfg = cfgAll[recipe.id] || {};
   const cats = useInsumoCats(isBodega);
   const panId = isBodega ? panDeCalculadora(recipe.name) : null;                      // pan: se hace con la Calculadora de Masas
+  const pan = usePan(panId); // fórmula de la calculadora de este equipo (pan.ok = la tiene)
   const despiece = isBodega && cfg.despiece?.salidas?.length ? cfg.despiece : null;   // ficha de despiece
   const canCalc = isBodega && !panId && !despiece && parsed.some(Boolean);
   const canPesar = canCalc;
@@ -219,7 +221,7 @@ export const RecipeDetail = memo(function RecipeDetail({ recipe, onClose, onEdit
 
             {toast && <div style={{ borderRadius: 12, background: C.navy, color: "#fff", padding: "10px 14px", fontSize: 13, fontWeight: 700, animation: "dtUp .3s both" }}>{toast}</div>}
 
-            {panId && (
+            {panId && !pan.ok && (
               <div style={{ borderRadius: 16, background: "#FFFAF5", border: "1.5px solid #F1D9C2", padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
                 <span style={{ fontSize: 13.5, color: C.ink2, lineHeight: 1.5 }}><strong style={{ color: C.navy }}>Este pan se produce con la Calculadora de Masas.</strong> La fórmula, las unidades, la biga, el pesaje y las órdenes de producción están allá; lo de abajo es la misma fórmula para la tanda estándar.</span>
                 {onOpenCalc && <button onClick={() => onOpenCalc(panId)} style={{ height: 46, borderRadius: 12, border: 0, background: C.orange, color: "#fff", fontWeight: 800, fontSize: 14, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>{Ico.calc}Abrir en la Calculadora de Masas</button>}
@@ -284,6 +286,8 @@ export const RecipeDetail = memo(function RecipeDetail({ recipe, onClose, onEdit
 
             {canPesar && pesar && ings.length > 0 ? (
               <BasculaEnLista title={recipe.name} rows={pesoRows} onPrincipal={onPrincipal} finishLabel="Cerrar producción" onFinish={(items) => { setCierreItems(items); setModal("cierre"); }} />
+            ) : pan.ok ? (
+              <PanEnReceta pan={pan} panId={panId} title={recipe.name} onOpenCalc={onOpenCalc} mobile={mobile} />
             ) : despiece && despiece.unit === "UNIDAD" ? (
               <RepartoPanel recipe={recipe} principal={base ? { code: ings[baseIdx]?.code || "", name: base.name } : null} despiece={despiece} currentUser={currentUser} />
             ) : despiece ? (
@@ -331,10 +335,10 @@ export const RecipeDetail = memo(function RecipeDetail({ recipe, onClose, onEdit
           <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
               <span style={sectionTitle}>Preparación</span>
-              {recipe.preparation && <TextToSpeech text={recipe.preparation} label="preparación" userId={currentUser?.id} />}
+              {(recipe.preparation || pan.instr) && <TextToSpeech text={recipe.preparation || pan.instr} label="preparación" userId={currentUser?.id} />}
             </div>
-            <div style={{ ...textBox(C.row), minHeight: 140, color: recipe.preparation ? "#333" : C.muted2, fontStyle: recipe.preparation ? "normal" : "italic" }}>
-              {recipe.preparation || "Sin instrucciones aún. Toca Editar para agregarlas."}
+            <div style={{ ...textBox(C.row), minHeight: 140, color: recipe.preparation || pan.instr ? "#333" : C.muted2, fontStyle: recipe.preparation || pan.instr ? "normal" : "italic" }}>
+              {recipe.preparation || pan.instr || "Sin instrucciones aún. Toca Editar para agregarlas."}
             </div>
 
             {recipe.description && <>

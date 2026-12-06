@@ -1138,3 +1138,6 @@ export function CalculadoraPan({ onClose, isAdmin = false, currentUser = null, i
     document.body
   );
 }
+
+// Cálculo de la calculadora, para mostrar el pan dentro de su receta de bodega (misma fórmula, misma biga, mismo pesaje)
+export const panCalc = { loadRecipes, resolveRecipe, compute, computeBiga, buildPesaje, buildInstrText };
