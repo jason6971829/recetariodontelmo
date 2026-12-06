@@ -18,12 +18,13 @@ export function usePanRecs(panId) {
   return recs;
 }
 // Cálculo para N unidades (ok = este equipo tiene ese pan en la calculadora)
-export function calcPan(recs, panId, units) {
+// conBiga: con o sin biga del día anterior (lo elige quien abre la receta; por defecto, con biga)
+export function calcPan(recs, panId, units, conBiga = true) {
   const raw = panId ? recs.find(r => r.id === panId) : null;
   const rec = raw ? panCalc.resolveRecipe(raw, recs) : null;
   if (!rec || !Array.isArray(rec.ings) || !rec.ings.length) return { ok: false, instr: "" };
   const R = panCalc.compute(rec, "units", Math.max(1, Math.round(units) || 1), 0);
-  const biga = rec.biga ? panCalc.computeBiga(rec, R) : null;
+  const biga = conBiga ? panCalc.computeBiga(rec, R) : null;
   const G = biga ? biga.grams : R.grams;
   const items = panCalc.buildPesaje(rec, G, biga).map(it => ({ ...it, code: codeOf(it.name) }));
   return { ok: true, rec, R, biga, items, instr: panCalc.buildInstrText(rec, R, biga) };
@@ -31,7 +32,7 @@ export function calcPan(recs, panId, units) {
 // Filas para el pesaje con báscula (todo exacto, en el orden de la calculadora)
 export const panFilas = (pan) => pan.items.map(it => ({ code: it.code, name: it.name, note: it.note || "", main: `${kg(Math.max(5, Math.round(it.grams / 5) * 5))} KILO`, sub: "", grams: it.grams, manual: "" }));
 
-export function PanLista({ pan, mobile }) {
+export function PanLista({ pan, mobile, conBiga = true, onBiga }) {
   const { R, biga, items, rec } = pan;
   const fmt = (v, d = 0) => (isFinite(v) ? v : 0).toLocaleString("es-CO", { minimumFractionDigits: d, maximumFractionDigits: d });
   const kpi = (label, value) => (
@@ -46,6 +47,15 @@ export function PanLista({ pan, mobile }) {
       <span style={{ fontSize: 12, color: C.muted, lineHeight: 1.45 }}>
         Fórmula de la Calculadora de Masas · {fmt(R.units)} unidades de {fmt(R.w, R.r > 0 ? 0 : 1)} g en crudo ({fmt(Number(rec.wfinal) || 0)} g horneado) · masa {kg(R.total)} KILO · harina total {kg(R.flour)} KILO
       </span>
+      {onBiga && (
+        <button type="button" role="switch" aria-checked={conBiga} onClick={() => onBiga(!conBiga)}
+          style={{ display: "flex", alignItems: "center", gap: 10, border: 0, background: "none", padding: 0, cursor: "pointer", alignSelf: "flex-start" }}>
+          <span style={{ width: 46, height: 26, borderRadius: 999, background: conBiga ? C.orange : "#D6D0C6", position: "relative", flex: "none", transition: "background .2s" }}>
+            <span style={{ position: "absolute", top: 3, left: conBiga ? 23 : 3, width: 20, height: 20, borderRadius: "50%", background: "#fff", transition: "left .2s", boxShadow: "0 1px 3px rgba(0,0,0,.25)" }} />
+          </span>
+          <span style={{ fontSize: 14, fontWeight: 800, color: C.navy }}>{conBiga ? "Con biga del día anterior" : "Sin biga (masa directa)"}</span>
+        </button>
+      )}
       {biga && (
         <div style={{ border: "1.5px solid #D5DEEA", borderRadius: 16, padding: 12, background: "#F4F7FB" }}>
           <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: ".14em", color: C.navy, marginBottom: 8 }}>BIGA · SE PREPARA EL DÍA ANTERIOR, EN LA TARDE</div>

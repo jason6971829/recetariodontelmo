@@ -73,6 +73,7 @@ export const RecipeDetail = memo(function RecipeDetail({ recipe, onClose, onEdit
   const [have, setHave] = useState(() => ui0?.have || "");
   const [want, setWant] = useState("");
   const [pesar, setPesar] = useState(() => !!ui0?.pesar);
+  const [conBiga, setConBiga] = useState(() => ui0?.conBiga !== false); // panes: con biga por defecto
   const [orderId, setOrderId] = useState(() => ui0?.orderId || null);   // orden que se está pesando
   const [prinPlan, setPrinPlan] = useState(() => (ui0?.prinPlan != null ? ui0.prinPlan : null)); // lo planeado del principal antes de pesarlo
   const [modal, setModal] = useState(null); // "pedido" | "cierre"
@@ -80,7 +81,7 @@ export const RecipeDetail = memo(function RecipeDetail({ recipe, onClose, onEdit
   const [ordenes, setOrdenes] = useState([]);
   const [toast, setToast] = useState("");
   const flash = (m) => { setToast(m); setTimeout(() => setToast(""), 3500); };
-  useEffect(() => { saveUi("dt_recipe_ui", { id: recipe.id, calcOn, have, pesar, orderId, prinPlan }); }, [recipe.id, calcOn, have, pesar, orderId, prinPlan]);
+  useEffect(() => { saveUi("dt_recipe_ui", { id: recipe.id, calcOn, have, pesar, orderId, prinPlan, conBiga }); }, [recipe.id, calcOn, have, pesar, orderId, prinPlan, conBiga]);
   useEffect(() => () => { if (!keepUiOnClose()) saveUi("dt_recipe_ui", null); }, []);
   const refreshOrdenes = () => loadRegistros().then(r => { if (r) setOrdenes(r.filter(o => o.kind === "orden" && o.estado === "pendiente" && String(o.recipeId) === String(recipe.id))); });
   useEffect(() => { if (isBodega) refreshOrdenes(); }, [isBodega, recipe.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -90,7 +91,7 @@ export const RecipeDetail = memo(function RecipeDetail({ recipe, onClose, onEdit
   const setFactor = (f) => { if (base) { setHave(fmtGaby(base.qty * f)); setWant(""); } };
   const rinde = parseQty(recipe.portions);
   // Pan: las cantidades salen de la calculadora de masas para las unidades pedidas (rinde × factor)
-  const pan = panOk ? calcPan(panRecs, panId, rinde && rinde.qty > 0 ? rinde.qty * factor : 1) : { ok: false, instr: "" };
+  const pan = panOk ? calcPan(panRecs, panId, rinde && rinde.qty > 0 ? rinde.qty * factor : 1, conBiga) : { ok: false, instr: "" };
   // "¿Cuánto quieres producir?": se traduce a cantidad del principal
   const onWant = (v) => {
     const t = v.replace(/[^0-9.,]/g, ""); setWant(t);
@@ -291,7 +292,7 @@ export const RecipeDetail = memo(function RecipeDetail({ recipe, onClose, onEdit
               <BasculaEnLista title={pan.ok ? `${recipe.name} · ${Math.round(pan.R.units)} u` : recipe.name} rows={pan.ok ? panFilas(pan) : pesoRows} onPrincipal={pan.ok ? undefined : onPrincipal} finishLabel="Cerrar producción" onFinish={(items) => { setCierreItems(items); setModal("cierre"); }} />
             ) : pan.ok ? (
               <>
-                <PanLista pan={pan} mobile={mobile} />
+                <PanLista pan={pan} mobile={mobile} conBiga={conBiga} onBiga={setConBiga} />
                 {onOpenCalc && <button onClick={() => onOpenCalc(panId)} style={{ height: 40, borderRadius: 11, border: `1.5px solid ${C.line}`, background: "#fff", color: C.navy, fontWeight: 700, fontSize: 12.5, cursor: "pointer" }}>Tandas, biga de varios panes y fórmula: abrir la Calculadora de Masas</button>}
               </>
             ) : despiece && despiece.unit === "UNIDAD" ? (
