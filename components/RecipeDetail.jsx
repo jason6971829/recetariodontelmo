@@ -9,7 +9,7 @@ import { normalizeIngredient, ingredientToReadable } from "@/lib/ingredients";
 import { parseQty, parseNumber, fmtScaled, fmtNum, fmtGaby, defaultBaseIndex, GRAMS_PER, unitProblem } from "@/lib/scaleRecipe";
 import { BasculaEnLista } from "@/components/BasculaEnLista";
 import { useViewport } from "@/hooks/useViewport";
-import { usePan, PanEnReceta } from "@/components/PanEnReceta";
+import { usePanRecs, calcPan, panFilas, PanLista } from "@/components/PanEnReceta";
 import { loadUi, saveUi, keepUiOnClose } from "@/lib/session";
 import { useBodegaConfig, useInsumoCats, ingKey, tipoDe, rangoPct, panDeCalculadora, loadRegistros, addRegistro, patchRegistro, fmtFecha, uid } from "@/lib/bodega";
 import { PedidoModal, CierreModal, DespiecePanel, RepartoPanel, BodegaPrint, printHojaBodega } from "@/components/BodegaExtras";
@@ -54,9 +54,10 @@ export const RecipeDetail = memo(function RecipeDetail({ recipe, onClose, onEdit
   const cfg = cfgAll[recipe.id] || {};
   const cats = useInsumoCats(isBodega);
   const panId = isBodega ? panDeCalculadora(recipe.name) : null;                      // pan: se hace con la Calculadora de Masas
-  const pan = usePan(panId); // fórmula de la calculadora de este equipo (pan.ok = la tiene)
+  const panRecs = usePanRecs(panId);                 // fórmulas de la calculadora de este equipo
+  const panOk = calcPan(panRecs, panId, 1).ok;      // este equipo tiene ese pan en la calculadora
   const despiece = isBodega && cfg.despiece?.salidas?.length ? cfg.despiece : null;   // ficha de despiece
-  const canCalc = isBodega && !panId && !despiece && parsed.some(Boolean);
+  const canCalc = isBodega && (!panId || panOk) && !despiece && parsed.some(Boolean);
   const canPesar = canCalc;
   const keys = useMemo(() => ings.map((n, i) => ingKey(n.code, parsed[i]?.name || n.text)), [ings, parsed]);
   // Producto principal: el guardado en la receta; si no hay, el de mayor peso. Solo el admin lo cambia.
@@ -88,6 +89,8 @@ export const RecipeDetail = memo(function RecipeDetail({ recipe, onClose, onEdit
   const factor = calcOn && canCalc && base && base.qty > 0 && isFinite(haveNum) && haveNum > 0 ? haveNum / base.qty : 1;
   const setFactor = (f) => { if (base) { setHave(fmtGaby(base.qty * f)); setWant(""); } };
   const rinde = parseQty(recipe.portions);
+  // Pan: las cantidades salen de la calculadora de masas para las unidades pedidas (rinde × factor)
+  const pan = panOk ? calcPan(panRecs, panId, rinde && rinde.qty > 0 ? rinde.qty * factor : 1) : { ok: false, instr: "" };
   // "¿Cuánto quieres producir?": se traduce a cantidad del principal
   const onWant = (v) => {
     const t = v.replace(/[^0-9.,]/g, ""); setWant(t);
@@ -243,7 +246,7 @@ export const RecipeDetail = memo(function RecipeDetail({ recipe, onClose, onEdit
               <div style={{ borderRadius: 16, background: "#FFFAF5", border: "1.5px solid #F1D9C2", padding: 14, display: "flex", flexDirection: "column", gap: 10, animation: "dtUp .3s both" }}>
                 <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                   <span style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: ".16em", color: C.orange7 }}>★ PRODUCTO PRINCIPAL</span>
-                  {isAdmin ? (
+                  {isAdmin && !pan.ok ? (
                     <select value={baseIdx} onChange={e => setPrincipal(Number(e.target.value))} title="Queda guardado en la receta para todos"
                       style={{ height: 44, borderRadius: 11, border: `1.5px solid ${C.line}`, background: "#fff", padding: "0 12px", fontSize: 16, fontWeight: 700, color: C.navy, minWidth: 0 }}>
                       {parsed.map((p, i) => p && <option key={i} value={i}>{p.name || ings[i].text} ({fmtScaled(p, 1).main})</option>)}
@@ -285,9 +288,12 @@ export const RecipeDetail = memo(function RecipeDetail({ recipe, onClose, onEdit
             )}
 
             {canPesar && pesar && ings.length > 0 ? (
-              <BasculaEnLista title={recipe.name} rows={pesoRows} onPrincipal={onPrincipal} finishLabel="Cerrar producción" onFinish={(items) => { setCierreItems(items); setModal("cierre"); }} />
+              <BasculaEnLista title={pan.ok ? `${recipe.name} · ${Math.round(pan.R.units)} u` : recipe.name} rows={pan.ok ? panFilas(pan) : pesoRows} onPrincipal={pan.ok ? undefined : onPrincipal} finishLabel="Cerrar producción" onFinish={(items) => { setCierreItems(items); setModal("cierre"); }} />
             ) : pan.ok ? (
-              <PanEnReceta pan={pan} panId={panId} title={recipe.name} onOpenCalc={onOpenCalc} mobile={mobile} />
+              <>
+                <PanLista pan={pan} mobile={mobile} />
+                {onOpenCalc && <button onClick={() => onOpenCalc(panId)} style={{ height: 40, borderRadius: 11, border: `1.5px solid ${C.line}`, background: "#fff", color: C.navy, fontWeight: 700, fontSize: 12.5, cursor: "pointer" }}>Tandas, biga de varios panes y fórmula: abrir la Calculadora de Masas</button>}
+              </>
             ) : despiece && despiece.unit === "UNIDAD" ? (
               <RepartoPanel recipe={recipe} principal={base ? { code: ings[baseIdx]?.code || "", name: base.name } : null} despiece={despiece} currentUser={currentUser} />
             ) : despiece ? (
@@ -323,7 +329,7 @@ export const RecipeDetail = memo(function RecipeDetail({ recipe, onClose, onEdit
             ) : (
               <div style={{ color: C.muted2, fontSize: 13, fontStyle: "italic" }}>{t.detail.noIngredients}</div>
             )}
-            {canCalc && !pesar && <span style={{ fontSize: 11.5, color: C.muted2, lineHeight: 1.45 }}>★ principal: se pesa primero y con lo que llegó se recalcula todo · «exacto»: solo pasa con el peso justo · «± {tolPct} %»: acepta ese margen.{isAdmin ? " Tocá la etiqueta de un insumo para cambiarla." : ""} Lo calculado no cambia la receta guardada.</span>}
+            {canCalc && !pesar && !pan.ok && <span style={{ fontSize: 11.5, color: C.muted2, lineHeight: 1.45 }}>★ principal: se pesa primero y con lo que llegó se recalcula todo · «exacto»: solo pasa con el peso justo · «± {tolPct} %»: acepta ese margen.{isAdmin ? " Tocá la etiqueta de un insumo para cambiarla." : ""} Lo calculado no cambia la receta guardada.</span>}
             {isBodega && <BodegaPrint recipe={recipe} factor={factor} tolPct={tolPct} despiece={despiece} rinde={rinde}
               principalIdx={(canCalc || despiece) && base ? baseIdx : -1}
               rows={ings.map((n, i) => { const p = parsed[i]; return { code: n.code, name: p?.name || n.text, qty: p ? p.qty * factor : null, unit: p?.unit, unitRaw: p?.unitRaw, tipo: canCalc && p ? (i === baseIdx ? "principal" : GRAMS_PER[p.unit] ? tipoOf(i) : "") : "" }; })} />}
