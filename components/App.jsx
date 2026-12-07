@@ -430,6 +430,10 @@ export default function App() {
     if (screen !== "app" || !ctxReadyRef.current) return;
     saveCtx(showCalcPan ? { modal: "calc" } : selectedRecipe ? { modal: "recipe", id: selectedRecipe.id } : null);
   }, [screen, showCalcPan, selectedRecipe]);
+  // Para la actualización automática: la app solo se recarga sola cuando no hay nada abierto (ver app/layout.js)
+  useEffect(() => {
+    window.__dtBusy = !!(selectedRecipe || showForm || showCalcPan || showBodegaReg || showUsers || showReport || showProgress || showDocuments || showSupplies || showCosting || showPizzaBuilder || categoryModal);
+  }, [selectedRecipe, showForm, showCalcPan, showBodegaReg, showUsers, showReport, showProgress, showDocuments, showSupplies, showCosting, showPizzaBuilder, categoryModal]);
 
   const saveUsers = useCallback(async u => { setUsers(u); await saveUsersDb(u); }, []);
 

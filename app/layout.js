@@ -127,27 +127,36 @@ export default function RootLayout({ children }) {
                       });
                     });
 
-                    // Verificar actualizaciones cuando el usuario vuelve a la pestaña
+                    // Buscar versión nueva: al volver a la pestaña, al recuperar internet y cada 5 minutos
+                    // (un equipo de planta puede pasar el día entero con la app abierta y a la vista)
+                    const check = () => { try { reg.update(); } catch (e) {} };
                     document.addEventListener('visibilitychange', () => {
-                      if (document.visibilityState === 'visible') reg.update();
+                      if (document.visibilityState === 'visible') check();
                     });
+                    window.addEventListener('online', check);
+                    setInterval(check, 5 * 60 * 1000);
 
                   }).catch(() => {});
 
-                  // Versión nueva lista: NO recargar sola (sacaba al usuario en medio del trabajo).
-                  // Se muestra un aviso y la persona actualiza cuando quiera; al abrir la app de nuevo ya entra con la nueva.
+                  // Versión nueva lista: se actualiza SOLA, sin que nadie toque nada.
+                  // Para no sacar a nadie en medio del trabajo, espera a que no haya nada abierto
+                  // (una receta, el pesaje, un formulario, la calculadora) ni se esté escribiendo.
+                  // Mientras espera muestra el aviso, por si alguien quiere actualizar ya.
+                  const busy = () => !!window.__dtBusy || !!document.querySelector('input:focus, textarea:focus, select:focus, [role=alertdialog]');
                   navigator.serviceWorker.addEventListener('controllerchange', () => {
                     if (!hadController) { hadController = true; return; } // la primera toma de control no es una versión nueva
                     if (pending) return;
                     pending = true;
-                    if (document.getElementById('dt-update')) return;
+                    const go = () => window.location.reload();
+                    if (!busy()) { go(); return; }
                     const b = document.createElement('button');
                     b.id = 'dt-update';
                     b.type = 'button';
-                    b.textContent = '✨ Hay una versión nueva · Tocá para actualizar';
-                    b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top,0px));z-index:2147483000;background:#0E2240;color:#fff;border:0;border-radius:999px;padding:11px 18px;font:700 13.5px Manrope,system-ui,sans-serif;box-shadow:0 12px 30px -10px rgba(0,0,0,.5);cursor:pointer;max-width:92vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
-                    b.onclick = () => window.location.reload();
+                    b.textContent = '✨ Versión nueva · se actualiza sola al cerrar lo que tenés abierto · tocá para hacerlo ya';
+                    b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top,0px));z-index:2147483000;background:#0E2240;color:#fff;border:0;border-radius:999px;padding:11px 18px;font:700 13px Manrope,system-ui,sans-serif;box-shadow:0 12px 30px -10px rgba(0,0,0,.5);cursor:pointer;max-width:94vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+                    b.onclick = go;
                     document.body.appendChild(b);
+                    setInterval(() => { if (!busy()) go(); }, 3000);
                   });
                 });
               }
