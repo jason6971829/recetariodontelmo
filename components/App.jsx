@@ -1126,7 +1126,7 @@ export default function App() {
           <SuppliesPanel onClose={()=>setShowSupplies(false)} />
         )}
         {showCalcPan && (
-          <CalculadoraPan key={calcSel || "calc"} isAdmin={isAdmin} currentUser={currentUser} initialSelId={calcSel} onClose={()=>{ setShowCalcPan(false); setCalcSel(null); }} />
+          <CalculadoraPan key={calcSel || "calc"} isAdmin={isAdmin} currentUser={currentUser} initialSelId={calcSel} onClose={()=>{ setShowCalcPan(false); setCalcSel(null); }} onBodegaChanged={()=>{ getRecipes().then(r => { if (r) setRecipes(r); }); }} />
         )}
         {showCosting && isAdmin && (
           <CostingPanel recipes={recipes} onClose={()=>setShowCosting(false)} />

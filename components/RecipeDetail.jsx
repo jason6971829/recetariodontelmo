@@ -9,7 +9,7 @@ import { normalizeIngredient, ingredientToReadable } from "@/lib/ingredients";
 import { parseQty, parseNumber, fmtScaled, fmtNum, fmtGaby, defaultBaseIndex, GRAMS_PER, unitProblem } from "@/lib/scaleRecipe";
 import { BasculaEnLista } from "@/components/BasculaEnLista";
 import { useViewport } from "@/hooks/useViewport";
-import { usePanRecs, calcPan, panFilas, PanLista } from "@/components/PanEnReceta";
+import { usePanRecs, calcPan, panFilas, PanLista, panDeReceta } from "@/components/PanEnReceta";
 import { loadUi, saveUi, keepUiOnClose } from "@/lib/session";
 import { useBodegaConfig, useInsumoCats, ingKey, tipoDe, rangoPct, panDeCalculadora, loadRegistros, addRegistro, patchRegistro, fmtFecha, uid } from "@/lib/bodega";
 import { PedidoModal, CierreModal, DespiecePanel, RepartoPanel, BodegaPrint, printHojaBodega } from "@/components/BodegaExtras";
@@ -53,8 +53,8 @@ export const RecipeDetail = memo(function RecipeDetail({ recipe, onClose, onEdit
   const [cfgAll, patchCfg] = useBodegaConfig(isBodega);
   const cfg = cfgAll[recipe.id] || {};
   const cats = useInsumoCats(isBodega);
-  const panId = isBodega ? panDeCalculadora(recipe.name) : null;                      // pan: se hace con la Calculadora de Masas
-  const panRecs = usePanRecs(panId);                 // fórmulas de la calculadora de este equipo
+  const panRecs = usePanRecs(isBodega);              // fórmulas oficiales de la Calculadora de Masas
+  const panId = isBodega ? (panDeReceta(panRecs, recipe) || panDeCalculadora(recipe.name)) : null;                      // pan: se hace con la Calculadora de Masas
   const panOk = calcPan(panRecs, panId, 1).ok;      // este equipo tiene ese pan en la calculadora
   const despiece = isBodega && cfg.despiece?.salidas?.length ? cfg.despiece : null;   // ficha de despiece
   const canCalc = isBodega && (!panId || panOk) && !despiece && parsed.some(Boolean);

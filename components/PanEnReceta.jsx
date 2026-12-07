@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { loadSharedFormulas, panDeReceta } from "@/lib/panFormulas";
 import { panCalc } from "@/components/CalculadoraPan";
 import { kgFromG } from "@/lib/scaleRecipe";
 
@@ -13,10 +14,18 @@ const CODES = [["harina", "6568"], ["gluten", "11092026-2"], ["fecula", "1109202
 const codeOf = (name) => { const n = norm(name); const m = CODES.find(([p]) => n.startsWith(p)); return m ? m[1] : ""; };
 
 // Fórmulas de la calculadora guardadas en este equipo
-export function usePanRecs(panId) {
-  const [recs] = useState(() => (panId && typeof window !== "undefined" ? panCalc.loadRecipes() : []));
+// Arranca con lo guardado en el equipo y enseguida toma la versión oficial (la misma en todos los equipos)
+export function usePanRecs(enabled) {
+  const [recs, setRecs] = useState(() => (enabled && typeof window !== "undefined" ? panCalc.loadRecipes() : []));
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    loadSharedFormulas().then(sh => { if (alive && sh && sh !== "none") setRecs(sh.list); });
+    return () => { alive = false; };
+  }, [enabled]);
   return recs;
 }
+export { panDeReceta };
 // Cálculo para N unidades (ok = este equipo tiene ese pan en la calculadora)
 // conBiga: con o sin biga del día anterior (lo elige quien abre la receta; por defecto, con biga)
 export function calcPan(recs, panId, units, conBiga = true) {

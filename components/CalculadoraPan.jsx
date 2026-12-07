@@ -7,6 +7,8 @@ import { useViewport } from "@/hooks/useViewport";
 import { loadUi, saveUi, keepUiOnClose } from "@/lib/session";
 import { OrdenProduccion, isOpenOrder, GabyDialog } from "./OrdenProduccion";
 import { loadProdOrders } from "@/lib/storage";
+import { loadSharedFormulas, saveSharedFormulas, formulaSig, syncPanesBodega } from "@/lib/panFormulas";
+import { avisarGabyControl } from "@/lib/gabySync";
 
 // Calculadora de porcentaje panadero — herramienta independiente.
 // Harina = 100%. Reglas:
@@ -521,7 +523,7 @@ const ORDEN_CALC = { compute, computeBiga, recipeFlour, bigaPrepFromFlour, build
 
 // isAdmin: solo el admin puede editar, crear, duplicar o borrar fórmulas.
 // Los demás usan la calculadora (unidades, lote, biga, pesar, imprimir) pero no tocan los porcentajes.
-export function CalculadoraPan({ onClose, isAdmin = false, currentUser = null, initialSelId = null }) {
+export function CalculadoraPan({ onClose, isAdmin = false, currentUser = null, initialSelId = null, onBodegaChanged }) {
   const [recipes, setRecipes] = useState(() => (typeof window !== "undefined" ? loadRecipes() : SEED));
   // Si la app se cerró a mitad de trabajo, se vuelve al mismo pan y al pesaje
   const [ui0] = useState(() => (typeof window !== "undefined" ? loadUi("calcpan_ui") : null));
@@ -551,6 +553,74 @@ export function CalculadoraPan({ onClose, isAdmin = false, currentUser = null, i
   const baseRec = selRaw?.baseId ? recipes.find(r => r.id === selRaw.baseId) : null;
 
   useEffect(() => { saveRecipes(recipes); }, [recipes]);
+
+  // ── Fórmulas compartidas: la versión oficial vive en el Recetario, no en cada equipo ──
+  // Al abrir se toma la oficial. Solo el admin la cambia; al cerrar la edición, la receta de bodega
+  // de cada pan (lo que lee GabyControl) se actualiza sola.
+  const [shared, setShared] = useState({ ready: false, ask: null });
+  const recipesRef = useRef(recipes); recipesRef.current = recipes;
+  const lastShared = useRef("");      // JSON de lo último que se sabe que está guardado como oficial
+  const lastSig = useRef("");         // firma de fórmula de lo último sincronizado con bodega
+  const aliveRef = useRef(true);
+  const userName = currentUser?.username || "";
+  const adoptShared = (list) => { lastShared.current = JSON.stringify(list); lastSig.current = formulaSig(list); try { localStorage.setItem("calcpan_shared_v1", "1"); } catch { /* */ } setRecipes(list); setShared({ ready: true, ask: null }); };
+  const syncBodega = async (list) => {
+    const sig = formulaSig(list);
+    if (sig === lastSig.current) return;
+    lastSig.current = sig;
+    const res = await syncPanesBodega(list);
+    if (res.error) { lastSig.current = ""; return; }
+    if (res.linked) { const ok = await saveSharedFormulas(res.list, userName); if (ok) lastShared.current = JSON.stringify(res.list); if (aliveRef.current) setRecipes(res.list); lastSig.current = formulaSig(res.list); }
+    if (res.changed) { avisarGabyControl("fórmula de pan"); onBodegaChanged?.(); if (aliveRef.current) setToast(`Receta de bodega actualizada (${res.changed} ${res.changed === 1 ? "pan" : "panes"})`); }
+  };
+  const useLocalAsOfficial = async () => {
+    const list = recipesRef.current;
+    const ok = await saveSharedFormulas(list, userName);
+    if (ok) { lastShared.current = JSON.stringify(list); try { localStorage.setItem("calcpan_shared_v1", "1"); } catch { /* */ } }
+    setShared({ ready: ok, ask: null });
+    if (ok) syncBodega(list);
+  };
+  useEffect(() => {
+    aliveRef.current = true;
+    (async () => {
+      const sh = await loadSharedFormulas();
+      if (!aliveRef.current || sh === null) return;            // sin conexión: se trabaja con lo del equipo y no se sube nada
+      const local = recipesRef.current;
+      if (sh === "none") {                                      // todavía no hay versión oficial: la crea el primer admin
+        if (isAdmin) { const ok = await saveSharedFormulas(local, userName); if (ok) { lastShared.current = JSON.stringify(local); lastSig.current = ""; try { localStorage.setItem("calcpan_shared_v1", "1"); } catch { /* */ } if (aliveRef.current) { setShared({ ready: true, ask: null }); syncBodega(local); } } }
+        return;
+      }
+      let seen = null; try { seen = localStorage.getItem("calcpan_shared_v1"); } catch { /* */ }
+      if (!seen && formulaSig(local) !== formulaSig(sh.list)) {
+        try { localStorage.setItem("calcpan_recipes_backup_v1", JSON.stringify(local)); } catch { /* */ }
+        if (isAdmin) { setShared({ ready: false, ask: sh.list }); return; }  // el admin decide cuál queda
+      }
+      adoptShared(sh.list);
+    })();
+    return () => { aliveRef.current = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // el admin cambió algo: se guarda como oficial (con una pequeña espera para no subir en cada tecla)
+  useEffect(() => {
+    if (!shared.ready || !isAdmin) return;
+    const j = JSON.stringify(recipes);
+    if (j === lastShared.current) return;
+    const t = setTimeout(async () => { const ok = await saveSharedFormulas(recipes, userName); if (ok) lastShared.current = j; }, 1500);
+    return () => clearTimeout(t);
+  }, [recipes, shared.ready, isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
+  // al terminar de editar la fórmula: receta de bodega al día
+  const editPrev = useRef(false);
+  useEffect(() => {
+    if (editPrev.current && !editRaw && isAdmin && shared.ready) syncBodega(recipesRef.current);
+    editPrev.current = editRaw;
+  }, [editRaw]); // eslint-disable-line react-hooks/exhaustive-deps
+  // al cerrar la calculadora: lo que haya quedado sin subir o sin sincronizar
+  const sharedRef = useRef(shared); sharedRef.current = shared;
+  useEffect(() => () => {
+    if (!isAdmin || !sharedRef.current.ready) return;
+    const list = recipesRef.current, j = JSON.stringify(list);
+    if (j !== lastShared.current) { lastShared.current = j; saveSharedFormulas(list, userName); }
+    syncBodega(list);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (plan) savePlan(plan); }, [plan]);
 
   // Al cambiar de receta: arrancar en modo unidades con las unidades guardadas
@@ -750,6 +820,13 @@ export function CalculadoraPan({ onClose, isAdmin = false, currentUser = null, i
             <button style={{ ...btn, height: 40, borderRadius: 12 }} onClick={() => setView("calc")}>← Volver a la fórmula</button>
             <button style={{ ...btnGold, height: 40, borderRadius: 12 }} onClick={printRecipe}>Imprimir</button>
           </div>
+        )}
+        {shared.ask && isAdmin && (
+          <GabyDialog C={C} SANS={SANS} SERIF={SERIF} mobile={mobile}
+            title="Este equipo tiene fórmulas de pan distintas a las oficiales"
+            text="Desde ahora las fórmulas son las mismas en todos los equipos. ¿Cuáles quedan como oficiales? Las de este equipo quedan guardadas aparte por si acaso."
+            yes="Las de este equipo" no="Las oficiales"
+            onYes={useLocalAsOfficial} onNo={() => adoptShared(shared.ask)} />
         )}
         {confirmDel && isAdmin && (
           <GabyDialog C={C} SANS={SANS} SERIF={SERIF} mobile={mobile} danger
