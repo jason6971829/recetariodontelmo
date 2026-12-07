@@ -1,6 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
-import { loadSharedFormulas, panDeReceta } from "@/lib/panFormulas";
+import { loadSharedFormulas, panDeReceta, codigoDeIngrediente } from "@/lib/panFormulas";
 import { panCalc } from "@/components/CalculadoraPan";
 import { kgFromG } from "@/lib/scaleRecipe";
 
@@ -9,9 +9,7 @@ import { kgFromG } from "@/lib/scaleRecipe";
 const C = { navy: "#0E2240", orange: "#D9731A", orange7: "#B85E10", orange1: "#FBEBDD", row: "#FAF8F4", ink2: "#3C3A36", muted: "#8A847A" };
 const kg = kgFromG;
 const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").trim();
-// Código de insumo de cada ingrediente de la fórmula (por el inicio del nombre)
-const CODES = [["harina", "6568"], ["gluten", "11092026-2"], ["fecula", "11092026-1"], ["dimodan", "11092026"], ["propionato", "11092026-4"], ["leche", "0040"], ["azucar", "008"], ["levadura", "0041"], ["glicerina", "11092026-3"], ["glucosa", "10112026"], ["margarina", "01475"], ["sal", "103"]];
-const codeOf = (name) => { const n = norm(name); const m = CODES.find(([p]) => n.startsWith(p)); return m ? m[1] : ""; };
+const codeOf = codigoDeIngrediente;
 
 // Fórmulas de la calculadora guardadas en este equipo
 // Arranca con lo guardado en el equipo y enseguida toma la versión oficial (la misma en todos los equipos)
